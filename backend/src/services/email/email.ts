@@ -17,13 +17,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import nodemailer from "nodemailer";
 import { config } from "../../config";
 import { escapeHtmlEntities } from "@lebenswurzel/solawi-bedarf-shared/src/util/stringHelper";
-import { Attachment } from "nodemailer/lib/mailer";
+import { Attachment, Options as MailOptions } from "nodemailer/lib/mailer";
 import { getOrganizationInfo } from "../text/getOrganizationInfo";
 import { EmailService, SendEmailRequest } from "../../ports/email";
 import { ResultAsync } from "neverthrow";
 import { InfrastructureError } from "../../error";
-
-let emailEnabled = false;
+import { ResilientMailer } from "./emailDelivery";
 
 const transporter = nodemailer.createTransport({
   host: config.email.host,
@@ -40,20 +39,21 @@ const transporter = nodemailer.createTransport({
   logger: true,
 });
 
-const verifyEmail = () => {
-  return new Promise((resolve, reject) => {
-    transporter.verify(function (error, success) {
-      if (error) {
-        reject(error);
-      } else {
-        resolve("Server is ready to take our messages");
-      }
-    });
-  });
-};
+const mailer = new ResilientMailer<MailOptions>(
+  {
+    verify: () => transporter.verify(),
+    send: (options) => transporter.sendMail(options),
+  },
+  (fn, delayMs) => {
+    const timer = setTimeout(() => {
+      void fn();
+    }, delayMs);
+    return { cancel: () => clearTimeout(timer) };
+  },
+  (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)),
+);
 
-// Use NodemailerEmailService for new code!
-export const sendEmail = async ({
+const buildMailOptions = async ({
   sender,
   receiver,
   subject,
@@ -61,64 +61,66 @@ export const sendEmail = async ({
   html,
   attachments,
   bcc,
-}: SendEmailRequest) => {
-  if (emailEnabled) {
-    if (!html && !paragraphs) {
-      throw new Error("Must either specify 'html' or 'paragraphs'!");
-    }
-    if (html === undefined && paragraphs) {
-      const content = paragraphs
-        .map((v) => escapeHtmlEntities(v))
-        .join("</p><p>");
-      html =
-        '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">' +
-        '<meta name="viewport" content="width=device-width, initial-scale=1.0">' +
-        `<title>${subject}</title></head><body><p>${content}</p></body></html>`;
-    }
+}: SendEmailRequest): Promise<MailOptions> => {
+  if (!html && !paragraphs) {
+    throw new Error("Must either specify 'html' or 'paragraphs'!");
+  }
+  if (html === undefined && paragraphs) {
+    const content = paragraphs
+      .map((v) => escapeHtmlEntities(v))
+      .join("</p><p>");
+    html =
+      '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1.0">' +
+      `<title>${subject}</title></head><body><p>${content}</p></body></html>`;
+  }
 
-    const attachementList: Attachment[] = [];
+  const attachementList: Attachment[] = [];
 
-    for (const attachment of attachments || []) {
-      attachementList.push({
-        filename: attachment.filename,
-        content: Buffer.from(await attachment.data.arrayBuffer()),
-        encoding: "base64",
-      });
-    }
-
-    const organizationInfo = await getOrganizationInfo();
-    const senderName = organizationInfo.address.name;
-    const info = await transporter.sendMail({
-      from: `"${senderName}" <${sender}>`,
-      to: receiver,
-      bcc,
-      subject: subject,
-      text: paragraphs ? paragraphs.join("\n\n") : undefined,
-      html: html,
-      attachments: attachementList.length ? attachementList : undefined,
-      // headers: { "x-myheader": "test header" },
+  for (const attachment of attachments || []) {
+    attachementList.push({
+      filename: attachment.filename,
+      content: Buffer.from(await attachment.data.arrayBuffer()),
+      encoding: "base64",
     });
-    console.log("sendEmail", info);
-  } else {
+  }
+
+  const organizationInfo = await getOrganizationInfo();
+  const senderName = organizationInfo.address.name;
+  return {
+    from: `"${senderName}" <${sender}>`,
+    to: receiver,
+    bcc,
+    subject: subject,
+    text: paragraphs ? paragraphs.join("\n\n") : undefined,
+    html: html,
+    attachments: attachementList.length ? attachementList : undefined,
+  };
+};
+
+// Use NodemailerEmailService for new code!
+export const sendEmail = async (request: SendEmailRequest) => {
+  if (!config.email.enabled) {
     console.log(
       "Email sending is disabled! Attempt to send email to",
-      receiver,
+      request.receiver,
       "subject:",
-      subject,
+      request.subject,
     );
+    return;
   }
+
+  const options = await buildMailOptions(request);
+  await mailer.submit({
+    receiver: request.receiver,
+    subject: request.subject,
+    payload: options,
+  });
 };
 
 if (config.email.enabled) {
   console.log("Email enabled.");
-  verifyEmail()
-    .then(async (msg) => {
-      console.log(msg);
-      emailEnabled = true;
-    })
-    .catch((err) => {
-      console.log(err);
-    });
+  void mailer.start();
 }
 
 export class NodemailerEmailService implements EmailService {
