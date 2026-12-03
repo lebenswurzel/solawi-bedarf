@@ -75,6 +75,7 @@ import {
   passwordResetRequest,
 } from "./controllers/user/passwordReset";
 import { sleep } from "@lebenswurzel/solawi-bedarf-shared/src/util/awaitHelper";
+import { ensureEmailReady } from "./services/email/email";
 
 export async function startServer(): Promise<Server> {
   const port = config.server.serverPort;
@@ -197,6 +198,8 @@ export async function startServer(): Promise<Server> {
 
   app.use(bodyParser());
   app.use(router.routes()).use(router.allowedMethods());
+
+  await ensureEmailReady();
 
   return app.listen(port, () => {
     console.log(`Server is running on port ${port}`);
