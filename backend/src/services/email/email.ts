@@ -22,7 +22,6 @@ import { getOrganizationInfo } from "../text/getOrganizationInfo";
 import { EmailService, SendEmailRequest } from "../../ports/email";
 import { ResultAsync } from "neverthrow";
 import { InfrastructureError } from "../../error";
-import { ResilientMailer } from "./emailDelivery";
 
 const transporter = nodemailer.createTransport({
   host: config.email.host,
@@ -38,20 +37,6 @@ const transporter = nodemailer.createTransport({
   },
   logger: true,
 });
-
-const mailer = new ResilientMailer<MailOptions>(
-  {
-    verify: () => transporter.verify(),
-    send: (options) => transporter.sendMail(options),
-  },
-  (fn, delayMs) => {
-    const timer = setTimeout(() => {
-      void fn();
-    }, delayMs);
-    return { cancel: () => clearTimeout(timer) };
-  },
-  (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)),
-);
 
 const buildMailOptions = async ({
   sender,
@@ -98,6 +83,21 @@ const buildMailOptions = async ({
   };
 };
 
+export async function ensureEmailReady(): Promise<void> {
+  if (!config.email.enabled) {
+    return;
+  }
+  console.log("Email enabled.");
+  try {
+    await transporter.verify();
+  } catch (error) {
+    console.error(error);
+    console.error("Email is enabled but SMTP verification failed. Exiting.");
+    process.exit(1);
+  }
+  console.log("Server is ready to take our messages");
+}
+
 // Use NodemailerEmailService for new code!
 export const sendEmail = async (request: SendEmailRequest) => {
   if (!config.email.enabled) {
@@ -111,17 +111,9 @@ export const sendEmail = async (request: SendEmailRequest) => {
   }
 
   const options = await buildMailOptions(request);
-  await mailer.submit({
-    receiver: request.receiver,
-    subject: request.subject,
-    payload: options,
-  });
+  const info = await transporter.sendMail(options);
+  console.log("sendEmail", info);
 };
-
-if (config.email.enabled) {
-  console.log("Email enabled.");
-  void mailer.start();
-}
 
 export class NodemailerEmailService implements EmailService {
   sendEmail(req: SendEmailRequest): ResultAsync<void, InfrastructureError> {
