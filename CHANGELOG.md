@@ -386,6 +386,8 @@ Bonus: Buttons im Verteilungs-Dialog immer sichtbar
 
 #434 Admin: Passwort eines Mitglieds lässt sich speichern, auch wenn es mehrere Bedarfsanmeldungen in der Saison gibt. Das Gültig-ab-Datum wird nur geändert, wenn es im Dialog angepasst wurde.
 
-# NEW
+# v0.15.19 - 2026-12-10 - Email server robustness
 
 #436 Server startet bei aktivierter E-Mail nur nach erfolgreicher SMTP-Prüfung, sonst Beenden damit Compose neu startet
+
+# NEW
