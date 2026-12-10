@@ -50,8 +50,11 @@ while IFS= read -r config_line || [ -n "$config_line" ]; do
   fi
   case "$config_key" in
     AGE_RECIPIENT) AGE_RECIPIENT=$config_value ;;
-    NEXTCLOUD_WEBDAV_URL) NEXTCLOUD_WEBDAV_URL=$config_value ;;
-    NEXTCLOUD_SHARE_TOKEN) NEXTCLOUD_SHARE_TOKEN=$config_value ;;
+    NEXTCLOUD_SHARE_URL) NEXTCLOUD_SHARE_URL=$config_value ;;
+    NEXTCLOUD_WEBDAV_URL|NEXTCLOUD_SHARE_TOKEN)
+      echo "Error: $CONFIG uses $config_key. Set NEXTCLOUD_SHARE_URL to the share link (https://cloud.example/s/<token>)."
+      exit 1
+      ;;
     NEXTCLOUD_SHARE_PASSWORD) NEXTCLOUD_SHARE_PASSWORD=$config_value ;;
     OFFSITE_EXTRA_FILES) OFFSITE_EXTRA_FILES=$config_value ;;
     MAX_DUMP_AGE_SECONDS) MAX_DUMP_AGE_SECONDS=$config_value ;;
@@ -67,8 +70,8 @@ unset config_line config_key config_value
 MAX_DUMP_AGE_SECONDS="${MAX_DUMP_AGE_SECONDS:-21600}"
 OFFSITE_RETRY_KEEP="${OFFSITE_RETRY_KEEP:-7}"
 
-if [ -z "${AGE_RECIPIENT:-}" ] || [ -z "${NEXTCLOUD_WEBDAV_URL:-}" ] || [ -z "${NEXTCLOUD_SHARE_TOKEN:-}" ]; then
-  echo "Error: env-backup.env must set AGE_RECIPIENT, NEXTCLOUD_WEBDAV_URL, and NEXTCLOUD_SHARE_TOKEN."
+if [ -z "${AGE_RECIPIENT:-}" ] || [ -z "${NEXTCLOUD_SHARE_URL:-}" ]; then
+  echo "Error: env-backup.env must set AGE_RECIPIENT and NEXTCLOUD_SHARE_URL."
   exit 1
 fi
 
@@ -79,13 +82,60 @@ case "$AGE_RECIPIENT" in
     ;;
 esac
 
-case "$NEXTCLOUD_WEBDAV_URL" in
-  https://*) ;;
-  *)
-    echo "Error: NEXTCLOUD_WEBDAV_URL must start with https://"
+# The share link is https://host/[prefix/]s/<token> or the index.php form of
+# that path. File-drop shares reject PUT on /public.php/webdav/<file>.
+parse_share_url() {
+  local url rest path prefix token
+  url=${NEXTCLOUD_SHARE_URL%/}
+  case "$url" in
+    https://*) ;;
+    *)
+      echo "Error: NEXTCLOUD_SHARE_URL must be an https share link such as https://cloud.example/s/<token>."
+      exit 1
+      ;;
+  esac
+  case "$url" in
+    *[\?\#[:space:]]*)
+      echo "Error: NEXTCLOUD_SHARE_URL must be the share link without a query string, fragment, or spaces."
+      exit 1
+      ;;
+  esac
+  rest=${url#https://}
+  case "$rest" in
+    */*)
+      NEXTCLOUD_SHARE_ORIGIN="https://${rest%%/*}"
+      path="/${rest#*/}"
+      ;;
+    *)
+      echo "Error: NEXTCLOUD_SHARE_URL must be a share link such as https://cloud.example/s/<token>."
+      exit 1
+      ;;
+  esac
+  case "$path" in
+    */public.php/webdav|*/public.php/webdav/*)
+      echo "Error: NEXTCLOUD_SHARE_URL must be the share link (https://cloud.example/s/<token>), not the WebDAV URL."
+      exit 1
+      ;;
+  esac
+  if [[ "$path" =~ ^(.*)/index\.php/s/([^/]+)$ ]]; then
+    prefix=${BASH_REMATCH[1]}
+    token=${BASH_REMATCH[2]}
+  elif [[ "$path" =~ ^(.*)/s/([^/]+)$ ]]; then
+    prefix=${BASH_REMATCH[1]}
+    token=${BASH_REMATCH[2]}
+  else
+    echo "Error: NEXTCLOUD_SHARE_URL must be a share link such as https://cloud.example/s/<token>."
     exit 1
-    ;;
-esac
+  fi
+  if [ -z "$token" ] || [ "$token" = "." ] || [ "$token" = ".." ]; then
+    echo "Error: NEXTCLOUD_SHARE_URL must be a share link such as https://cloud.example/s/<token>."
+    exit 1
+  fi
+  NEXTCLOUD_SHARE_PREFIX=$prefix
+  NEXTCLOUD_SHARE_TOKEN=$token
+}
+
+parse_share_url
 
 if ! [[ "$MAX_DUMP_AGE_SECONDS" =~ ^[0-9]+$ ]]; then
   echo "Error: MAX_DUMP_AGE_SECONDS must be a non-negative integer."
@@ -144,9 +194,10 @@ upload_one() {
   local base url
   base=$(basename "$file")
   # Encode the filename so '+' in the timestamp survives the WebDAV path.
-  url="${NEXTCLOUD_WEBDAV_URL%/}/$(url_encode "$base")"
+  # A share password is sent as user "anonymous".
+  url="${NEXTCLOUD_SHARE_ORIGIN}${NEXTCLOUD_SHARE_PREFIX}/public.php/dav/files/$(url_encode "$NEXTCLOUD_SHARE_TOKEN")/$(url_encode "$base")"
   if curl --fail --silent --show-error --retry 3 \
-    --user "${NEXTCLOUD_SHARE_TOKEN}:${NEXTCLOUD_SHARE_PASSWORD:-}" \
+    --user "anonymous:${NEXTCLOUD_SHARE_PASSWORD:-}" \
     -T "$file" \
     "$url"; then
     rm -f -- "$file"

@@ -29,12 +29,12 @@ all:
       # traefik_network: traefik
       # traefik_entrypoint: web
       # traefik_trusted_ips: 192.0.2.1
-      # Offsite backup. Omit all three required keys to leave it unconfigured.
+      # Offsite backup. Omit both required keys to leave it unconfigured.
       # backup_age_recipient is the public line from `age-keygen -y identity.txt`.
       # Keep the private identity in KeePass, off the server.
+      # backup_nextcloud_share_url is the file-drop link from the share dialog.
       backup_age_recipient: age1example
-      backup_nextcloud_webdav_url: https://cloud.example/public.php/webdav
-      backup_nextcloud_share_token: example-share-token
+      backup_nextcloud_share_url: https://cloud.example/s/example-share-token
       # backup_nextcloud_share_password: ""
       # backup_offsite_extra_files: "/home/user/traefik/.env"
       # backup_max_dump_age_seconds: 21600

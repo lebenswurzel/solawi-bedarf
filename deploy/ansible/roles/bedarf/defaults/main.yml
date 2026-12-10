@@ -28,7 +28,7 @@ backend_external_port: ""
 php_external_port: ""
 frontend_external_port: ""
 # Offsite backup stays unconfigured until the host inventory sets
-# backup_age_recipient, backup_nextcloud_webdav_url, and backup_nextcloud_share_token.
+# backup_age_recipient and backup_nextcloud_share_url.
 backup_nextcloud_share_password: ""
 backup_offsite_extra_files: ""
 backup_max_dump_age_seconds: ""

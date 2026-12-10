@@ -63,10 +63,9 @@ When the offsite host vars are set, the crontab also contains the offsite job at
 The offsite job packs the newest dump with the prod env files, encrypts the archive, and uploads it. Details and restore steps are in the main README. Set these host vars to have the playbook template `env-backup.env` after the checkout:
 
 - `backup_age_recipient` — age public recipient (`age1...`)
-- `backup_nextcloud_webdav_url` — `https://cloud.example/public.php/webdav`
-- `backup_nextcloud_share_token` — file-drop share token
+- `backup_nextcloud_share_url` — file-drop link from the share dialog, `https://cloud.example/s/<token>`. The script uploads to `public.php/dav/files/<token>/<filename>`.
 
-Optional: `backup_nextcloud_share_password`, `backup_offsite_extra_files`, `backup_max_dump_age_seconds`, `backup_offsite_retry_keep`. [inventory/example.yml](inventory/example.yml) lists them. Omit the three required keys and the playbook removes the offsite cron job. `env-backup.env` is not one of `required_env_files`.
+Optional: `backup_nextcloud_share_password`, `backup_offsite_extra_files`, `backup_max_dump_age_seconds`, `backup_offsite_retry_keep`. [inventory/example.yml](inventory/example.yml) lists them. Omit the two required keys and the playbook removes the offsite cron job. `env-backup.env` is not one of `required_env_files`.
 
 `site.yml` does not start Traefik. Traefik is a separate install under the SSH user's home, defaulting to `/home/<user>/traefik`. The playbook copies [../traefik/compose.yaml](../traefik/compose.yaml) there and starts it. The app checkout is not required, and no sudo is needed.
 
