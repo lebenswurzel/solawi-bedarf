@@ -390,6 +390,8 @@ Bonus: Buttons im Verteilungs-Dialog immer sichtbar
 
 #436 Server startet bei aktivierter E-Mail nur nach erfolgreicher SMTP-Prüfung, sonst Beenden damit Compose neu startet
 
-# NEW
+# v0.15.20 - 2026-12-21 - Fix Offsite Backup
 
 #438 Offsite-Backup verwendet den Nextcloud-Freigabelink und lädt die verschlüsselte Sicherung nach public.php/dav/files hoch
+
+# NEW
