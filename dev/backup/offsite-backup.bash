@@ -23,6 +23,36 @@ if [ ! -f "$CONFIG" ]; then
   exit 0
 fi
 
+# Cron discards stdout when no mailer is installed. Re-run once with output
+# piped to a private log in offsite/, which the deploy user can write.
+# database/ is owned by root. The parent waits for the pipe so the last
+# lines are on disk before the script exits.
+if [ "${OFFSITE_BACKUP_LOGGING:-}" != 1 ]; then
+  LOG_FILE="$OFFSITE_DIR/offsite-backup.log"
+  mkdir -p "$OFFSITE_DIR"
+  chmod 700 "$OFFSITE_DIR"
+  touch "$LOG_FILE"
+  chmod 600 "$LOG_FILE"
+  if [ "$(stat -c %s "$LOG_FILE")" -gt 1048576 ]; then
+    tail -c 524288 "$LOG_FILE" > "$LOG_FILE.tmp"
+    mv -f -- "$LOG_FILE.tmp" "$LOG_FILE"
+    chmod 600 "$LOG_FILE"
+  fi
+  log_stream() {
+    local line
+    while IFS= read -r line || [ -n "$line" ]; do
+      printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$line"
+    done | tee -a "$LOG_FILE"
+  }
+  export OFFSITE_BACKUP_LOGGING=1
+  set +e
+  "$(readlink -f "$0")" "$@" 2>&1 | log_stream
+  status=${PIPESTATUS[0]}
+  exit "$status"
+fi
+
+echo "Offsite backup started."
+
 # Read KEY=VALUE lines. The file is not executed as a shell script.
 while IFS= read -r config_line || [ -n "$config_line" ]; do
   config_line="${config_line#"${config_line%%[![:space:]]*}"}"
@@ -166,10 +196,12 @@ plaintext=""
 failed=0
 
 cleanup() {
+  local status=$?
   rm -rf -- "$stage"
   if [ -n "$plaintext" ] && [ -f "$plaintext" ]; then
     rm -f -- "$plaintext"
   fi
+  echo "Offsite backup exited with status $status."
 }
 trap cleanup EXIT
 
